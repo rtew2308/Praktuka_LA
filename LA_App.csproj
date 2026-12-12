@@ -6,5 +6,6 @@
     <UseWindowsForms>true</UseWindowsForms>             <!-- Підключає бібліотеку Windows Forms -->
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 </Project>
