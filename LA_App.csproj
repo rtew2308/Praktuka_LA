@@ -1,0 +1,10 @@
+<!-- Файл проєкту: вказує, що це віконний застосунок WinForms на .NET 8 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>                     <!-- Віконна програма (без консолі) -->
+    <TargetFramework>net8.0-windows</TargetFramework>   <!-- Windows Forms працює лише на Windows -->
+    <UseWindowsForms>true</UseWindowsForms>             <!-- Підключає бібліотеку Windows Forms -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
