@@ -6,6 +6,10 @@
     <UseWindowsForms>true</UseWindowsForms>             <!-- Підключає бібліотеку Windows Forms -->
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Бібліотека для створення файлів Excel (.xlsx) -->
+    <PackageReference Include="ClosedXML" Version="0.104.2" />
+  </ItemGroup>
 </Project>
