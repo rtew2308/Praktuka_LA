@@ -52,6 +52,7 @@ public static class ExcelExporter
             {
                 ws.Cell(row, 1).Value = def.Caption;
                 bool hasNumbers = false; // чи є в рядку хоч одне число
+                var texts = new List<string>(); // непорожні текстові значення рядка
                 for (int i = 0; i < data.Count; i++)
                 {
                     data[i].TryGetValue(def.Caption, out string? value);
@@ -65,7 +66,10 @@ public static class ExcelExporter
                         hasNumbers = true;
                     }
                     else
+                    {
                         ws.Cell(row, i + 2).Value = value;
+                        if (value != "") texts.Add(value);
+                    }
                 }
 
                 // Фінальне значення виділяємо кольором — це стовпець для правок
@@ -86,7 +90,21 @@ public static class ExcelExporter
                     ws.Cell(row, finalCol).FormulaA1 = avg;
                     ws.Cell(row, finalCol).Style.NumberFormat.Format = "0.###";
                 }
-                // Якісні параметри (списки, текст) не усереднюються — клітинки порожні
+                else if (texts.Count > 0)
+                {
+                    // Якісні параметри (списки, текст): обираємо значення, якого більше всього.
+                    // GroupBy зберігає порядок появи, тому при рівній кількості
+                    // береться те, що зустрілось першим (ЛА з меншим номером).
+                    string winner = texts
+                        .GroupBy(t => t)
+                        .OrderByDescending(g => g.Count())
+                        .First().Key;
+
+                    ws.Cell(row, avgCol).Value = winner;
+
+                    // Фінальне значення — посилання на вибране
+                    ws.Cell(row, finalCol).FormulaA1 = ws.Cell(row, avgCol).Address.ToStringRelative();
+                }
                 row++;
             }
         }

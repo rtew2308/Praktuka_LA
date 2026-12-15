@@ -30,6 +30,13 @@ public class CharacteristicsView : UserControl
     // Панель "аркушів" збережених ЛА (як вкладки внизу в Excel)
     private readonly FlowLayoutPanel _sheetStrip = new();
 
+    // Спливаючі підказки з описом параметрів (текст бере з Hints.cs)
+    private readonly ToolTip _toolTip = new()
+    {
+        InitialDelay = 400,    // пауза перед показом, мс
+        AutoPopDelay = 20000,  // скільки підказка висить на екрані, мс
+        ReshowDelay = 100
+    };
     // Подія: користувач натиснув "Зберегти"
     public event EventHandler? SaveRequested;
 
@@ -225,6 +232,14 @@ public class CharacteristicsView : UserControl
 
             // Збереження посилання на поле для подальшої обробки
             _inputs[def.Name] = input;
+
+            // Спливаюча підказка з описом: при наведенні на назву або поле
+            string? description = Hints.Description(def.Name);
+            if (description != null)
+            {
+                _toolTip.SetToolTip(label, description);
+                _toolTip.SetToolTip(input, description);
+            }
 
             if (isMass)
                 _massInputs.Add(input);
