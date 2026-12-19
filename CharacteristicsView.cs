@@ -30,13 +30,20 @@ public class CharacteristicsView : UserControl
     // Панель "аркушів" збережених ЛА (як вкладки внизу в Excel)
     private readonly FlowLayoutPanel _sheetStrip = new();
 
-    // Спливаючі підказки з описом параметрів (текст бере з Hints.cs)
+    // Спливаючі підказки не змінюють розміщення елементів.
     private readonly ToolTip _toolTip = new()
     {
-        InitialDelay = 400,    // пауза перед показом, мс
-        AutoPopDelay = 20000,  // скільки підказка висить на екрані, мс
+        InitialDelay = 400,
+        AutoPopDelay = 20000,
         ReshowDelay = 100
     };
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _toolTip.Dispose();
+        base.Dispose(disposing);
+    }
+
     // Подія: користувач натиснув "Зберегти"
     public event EventHandler? SaveRequested;
 
@@ -232,14 +239,9 @@ public class CharacteristicsView : UserControl
 
             // Збереження посилання на поле для подальшої обробки
             _inputs[def.Name] = input;
-
-            // Спливаюча підказка з описом: при наведенні на назву або поле
-            string? description = Hints.Description(def.Name);
-            if (description != null)
-            {
-                _toolTip.SetToolTip(label, description);
-                _toolTip.SetToolTip(input, description);
-            }
+            string description = Hints.Description(def);
+            _toolTip.SetToolTip(label, description);
+            _toolTip.SetToolTip(input, description);
 
             if (isMass)
                 _massInputs.Add(input);
@@ -521,13 +523,11 @@ public class CharacteristicsView : UserControl
     public void SetSheets(IEnumerable<string> names, string? active)
     {
         _sheetStrip.SuspendLayout();
-        _sheetStrip.Controls.Clear();
+        while (_sheetStrip.Controls.Count > 0) _sheetStrip.Controls[0].Dispose();
 
+        _sheetStrip.Controls.Add(CreateSheetButton("+", null, false));
         foreach (var name in names)
             _sheetStrip.Controls.Add(CreateSheetButton(name, name, name == active));
-
-        // "+" — порожній аркуш для нового ЛА
-        _sheetStrip.Controls.Add(CreateSheetButton("+", null, active == null));
 
         _sheetStrip.ResumeLayout();
     }

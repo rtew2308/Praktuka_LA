@@ -4,7 +4,6 @@
 // В кінці додаються 2 стовпці: "Середнє значення" (формула) і "Фінальне значення" (для правок).
 // Використовується бібліотека ClosedXML (підключена в LA_App.csproj).
 // ============================================================
-using System.Globalization;
 using ClosedXML.Excel;
 
 namespace LA_App;
@@ -28,7 +27,7 @@ public static class ExcelExporter
         // Два додаткових стовпці в кінці: середнє та фінальне значення
         int avgCol = laFiles.Count + 2;
         int finalCol = laFiles.Count + 3;
-        ws.Cell(1, avgCol).Value = "Середнє значення";
+        ws.Cell(1, avgCol).Value = "Середнє / найчастіше";
         ws.Cell(1, finalCol).Value = "Фінальне значення";
 
         // Розділи таблиці з визначень параметрів
@@ -52,15 +51,14 @@ public static class ExcelExporter
             {
                 ws.Cell(row, 1).Value = def.Caption;
                 bool hasNumbers = false; // чи є в рядку хоч одне число
-                var texts = new List<string>(); // непорожні текстові значення рядка
+                var texts = new List<string>();
                 for (int i = 0; i < data.Count; i++)
                 {
                     data[i].TryGetValue(def.Caption, out string? value);
                     value ??= "";
 
                     // Числа записуємо як числа, решту — як текст
-                    if (double.TryParse(value.Replace(',', '.'), NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out double number))
+                    if (def.Kind == FieldKind.Number && ComparisonStatistics.TryNumber(value, out double number))
                     {
                         ws.Cell(row, i + 2).Value = number;
                         hasNumbers = true;
@@ -68,7 +66,7 @@ public static class ExcelExporter
                     else
                     {
                         ws.Cell(row, i + 2).Value = value;
-                        if (value != "") texts.Add(value);
+                        if (!string.IsNullOrWhiteSpace(value)) texts.Add(value);
                     }
                 }
 
@@ -90,19 +88,10 @@ public static class ExcelExporter
                     ws.Cell(row, finalCol).FormulaA1 = avg;
                     ws.Cell(row, finalCol).Style.NumberFormat.Format = "0.###";
                 }
-                else if (texts.Count > 0)
+                else if (def.Kind != FieldKind.Number &&
+                         ComparisonStatistics.MostCommon(texts) is string common)
                 {
-                    // Якісні параметри (списки, текст): обираємо значення, якого більше всього.
-                    // GroupBy зберігає порядок появи, тому при рівній кількості
-                    // береться те, що зустрілось першим (ЛА з меншим номером).
-                    string winner = texts
-                        .GroupBy(t => t)
-                        .OrderByDescending(g => g.Count())
-                        .First().Key;
-
-                    ws.Cell(row, avgCol).Value = winner;
-
-                    // Фінальне значення — посилання на вибране
+                    ws.Cell(row, avgCol).Value = common;
                     ws.Cell(row, finalCol).FormulaA1 = ws.Cell(row, avgCol).Address.ToStringRelative();
                 }
                 row++;
