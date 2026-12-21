@@ -3,7 +3,7 @@
 // Зверху меню: "Створення проекту", "Характеристики", "Схема".
 // Нижче робоча область, у якій показується один з екранів:
 //   - CharacteristicsView (введення характеристик ЛА)
-//   - сіра панель "Схема"
+//   - SchemeView (малюнок ЛА за характеристиками)
 // Також тут керування проєктом: створення, відкриття, збереження ЛА, Excel.
 // ============================================================
 using System.Diagnostics;
@@ -27,10 +27,10 @@ public class MainForm : Form
     // ---- Екрани ----
     private readonly Panel _content = new();                          // робоча область
     private readonly CharacteristicsView _characteristics = new();    // екран "Характеристики"
-    private readonly Panel _scheme = new();
+    private readonly SchemeView _scheme = new();                       // екран "Схема" (малюнок ЛА)
     private readonly DataGridView _comparison = new();
     private readonly ToolStripMenuItem _comparisonMenu = Item("Порівняння");
-    private readonly ToolStripMenuItem _saveProject = Item("Зберегти проєкт");                           // екран "Схема"
+    private readonly ToolStripMenuItem _saveProject = Item("Зберегти проєкт");
 
     public MainForm()
     {
@@ -92,12 +92,13 @@ public class MainForm : Form
         _openExcelItem.Click += (_, _) => OpenInExcel();
 
         _characteristicsMenu.Click += (_, _) => ShowView(_characteristics);
-        _schemeMenu.Click += (_, _) => ShowView(_scheme);
+        // Перед показом зберігаємо поточний ЛА, щоб малюнок побудувався за свіжими даними
+        _schemeMenu.Click += (_, _) => { if (SaveCurrentLa()) { RefreshScheme(); ShowView(_scheme); } };
 
         _comparisonMenu.Click += (_, _) => { if (SaveCurrentLa()) { RefreshComparison(); ShowView(_comparison); } };
         _saveProject.Alignment = ToolStripItemAlignment.Right;
         _saveProject.BackColor = Color.FromArgb(45, 100, 65);
-        _saveProject.Click += (_, _) => { if (SaveCurrentLa()) { if (_comparison.Visible) RefreshComparison(); MessageBox.Show("Проєкт збережено."); } };
+        _saveProject.Click += (_, _) => { if (SaveCurrentLa()) { if (_comparison.Visible) RefreshComparison(); if (_scheme.Visible) RefreshScheme(); MessageBox.Show("Проєкт збережено."); } };
         _menu.Items.AddRange(new ToolStripItem[] { _projectMenu, _characteristicsMenu, _comparisonMenu, _schemeMenu, _saveProject });
     }
 
@@ -106,9 +107,8 @@ public class MainForm : Form
     {
         _content.Dock = DockStyle.Fill;
 
-        // "Схема": поки що просто світло-сірий фон
+        // "Схема": малюнок ЛА, будується з характеристик (див. SchemeView.cs)
         _scheme.Dock = DockStyle.Fill;
-        _scheme.BackColor = Color.FromArgb(220, 220, 220);
 
         // Спочатку нічого не показуємо — програма порожня
         _characteristics.Visible = false;
@@ -144,6 +144,7 @@ public class MainForm : Form
     {
         _characteristicsMenu.Enabled = _project.HasProject;
         _comparisonMenu.Enabled = _project.HasProject;
+        _schemeMenu.Enabled = _project.HasProject;
         _saveProject.Enabled = _project.HasProject;
         // Excel доступний, коли в активному проєкті є 2 або більше збережених ЛА
         _openExcelItem.Enabled = _project.HasProject && _project.GetLaFiles().Count >= 2;
@@ -297,6 +298,15 @@ public class MainForm : Form
         _currentLaPath = path;
         RefreshState();
         return true;
+    }
+
+    // Передає схемі всі ЛА активного проєкту (назва файлу + його дані)
+    private void RefreshScheme()
+    {
+        var items = _project.GetLaFiles()
+            .Select(f => (Path.GetFileNameWithoutExtension(f), FileSaver.Load(f)))
+            .ToList();
+        _scheme.SetData(items);
     }
 
     private void RefreshComparison()
