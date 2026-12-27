@@ -5,7 +5,9 @@
 // (корпус, крила, керуючі поверхні) з підписом-назвою під малюнком,
 // як на зразку. Усі ЛА малюються в ОДНАКОВОМУ масштабі, тому їхні
 // розміри можна порівнювати на око. Якщо ЛА багато — з'являється
-// вертикальна прокрутка.
+// вертикальна прокрутка. Останнім малюється середній ЛА («Середнє ЛА»),
+// побудований за стовпцем «Середнє кінцеве» вкладки «Порівняння» —
+// він виділяється синім кольором.
 //
 // Координати контурів рахує SchemeGeometry.cs, тут лише відображення.
 // ============================================================
@@ -15,8 +17,9 @@ namespace LA_App;
 
 public class SchemeView : UserControl
 {
-    // Один ЛА на екрані: назва та готова геометрія
-    private sealed record Item(string Name, MissileGeometry Geometry);
+    // Один ЛА на екрані: назва та готова геометрія.
+    // IsAverage — середній ЛА, побудований за стовпцем "Середнє кінцеве".
+    private sealed record Item(string Name, MissileGeometry Geometry, bool IsAverage);
 
     private List<Item> _items = new();
 
@@ -35,11 +38,12 @@ public class SchemeView : UserControl
         ResizeRedraw = true;     // перемальовувати при зміні розміру
     }
 
-    // Приймає дані всіх ЛА проєкту: назва + словник "підпис параметра -> значення"
-    public void SetData(IEnumerable<(string Name, Dictionary<string, string> Values)> data)
+    // Приймає дані всіх ЛА проєкту: назва + словник "підпис параметра -> значення".
+    // Останнім передається середній ЛА (IsAverage = true) — він виділяється синім.
+    public void SetData(IEnumerable<(string Name, Dictionary<string, string> Values, bool IsAverage)> data)
     {
         _items = data
-            .Select(d => new Item(d.Name, SchemeGeometry.Build(d.Values)))
+            .Select(d => new Item(d.Name, SchemeGeometry.Build(d.Values), d.IsAverage))
             .ToList();
         UpdateScroll();
         Invalidate();
@@ -90,11 +94,14 @@ public class SchemeView : UserControl
         g.TranslateTransform(AutoScrollPosition.X, AutoScrollPosition.Y);   // прокрутка
 
         using var captionFont = new Font("Cambria", 13F, FontStyle.Italic);
+        using var avgCaptionFont = new Font("Cambria", 13F, FontStyle.Italic | FontStyle.Bold);
         using var infoFont = new Font("Segoe UI", 9F);
         using var warnFont = new Font("Segoe UI", 9F);
         using var infoBrush = new SolidBrush(Color.FromArgb(110, 110, 110));
         using var warnBrush = new SolidBrush(Color.FromArgb(190, 90, 0));
+        using var avgBrush = new SolidBrush(Color.FromArgb(29, 78, 216));
         using var outline = new Pen(Color.Black, 2.2f) { LineJoin = LineJoin.Round };
+        using var avgOutline = new Pen(Color.FromArgb(29, 78, 216), 2.6f) { LineJoin = LineJoin.Round };
         using var edgeOn = new Pen(Color.FromArgb(90, 90, 90), 2f);
         using var center = new StringFormat { Alignment = StringAlignment.Center };
 
@@ -113,6 +120,11 @@ public class SchemeView : UserControl
             var geo = item.Geometry;
             float rowTop = y + TopPad;
 
+            // Середній ЛА виділяємо синім кольором і жирним підписом
+            Pen pen = item.IsAverage ? avgOutline : outline;
+            Font capFont = item.IsAverage ? avgCaptionFont : captionFont;
+            Brush capBrush = item.IsAverage ? avgBrush : Brushes.Black;
+
             if (geo.IsDrawable)
             {
                 float axisY = rowTop + (float)(geo.HalfHeight * scale);   // вісь ЛА (Y = 0)
@@ -125,12 +137,12 @@ public class SchemeView : UserControl
                 {
                     var pts = fin.Select(P).ToArray();
                     g.FillPolygon(Brushes.White, pts);
-                    g.DrawPolygon(outline, pts);
+                    g.DrawPolygon(pen, pts);
                 }
                 // 2) Корпус із носовою частиною
                 var body = geo.Body.Select(P).ToArray();
                 g.FillPolygon(Brushes.White, body);
-                g.DrawPolygon(outline, body);
+                g.DrawPolygon(pen, body);
 
                 // 3) Консолі, повернуті ребром до глядача (тонка лінія вздовж осі)
                 foreach (var (a, b) in geo.EdgeOnLines)
@@ -140,7 +152,7 @@ public class SchemeView : UserControl
 
                 // Назва під малюнком, по центру корпусу
                 float cx = Edge + (float)(geo.Length * scale / 2);
-                g.DrawString(item.Name, captionFont, Brushes.Black, cx, textY, center);
+                g.DrawString(item.Name, capFont, capBrush, cx, textY, center);
                 textY += CaptionH;
 
                 // Рядок з основними розмірами
@@ -160,7 +172,7 @@ public class SchemeView : UserControl
             else
             {
                 // Малювати нічого — показуємо назву й причину
-                g.DrawString(item.Name, captionFont, Brushes.Black, Edge, rowTop);
+                g.DrawString(item.Name, capFont, capBrush, Edge, rowTop);
                 float textY = rowTop + CaptionH;
                 foreach (var w in geo.Warnings)
                 {

@@ -4,6 +4,7 @@
 // Нижче робоча область, у якій показується один з екранів:
 //   - CharacteristicsView (введення характеристик ЛА)
 //   - SchemeView (малюнок ЛА за характеристиками)
+//   - таблиця порівняння всіх ЛА ("Своє середнє" / "Середнє кінцеве" / "Середнє ЛА")
 // Також тут керування проєктом: створення, відкриття, збереження ЛА, Excel.
 // ============================================================
 using System.Diagnostics;
@@ -28,6 +29,7 @@ public class MainForm : Form
     private readonly Panel _content = new();                          // робоча область
     private readonly CharacteristicsView _characteristics = new();    // екран "Характеристики"
     private readonly SchemeView _scheme = new();                       // екран "Схема" (малюнок ЛА)
+    private readonly Panel _comparisonPanel = new();                   // екран "Порівняння" (таблиця)
     private readonly DataGridView _comparison = new();
     private readonly ToolStripMenuItem _comparisonMenu = Item("Порівняння");
     private readonly ToolStripMenuItem _saveProject = Item("Зберегти проєкт");
@@ -95,10 +97,10 @@ public class MainForm : Form
         // Перед показом зберігаємо поточний ЛА, щоб малюнок побудувався за свіжими даними
         _schemeMenu.Click += (_, _) => { if (SaveCurrentLa()) { RefreshScheme(); ShowView(_scheme); } };
 
-        _comparisonMenu.Click += (_, _) => { if (SaveCurrentLa()) { RefreshComparison(); ShowView(_comparison); } };
+        _comparisonMenu.Click += (_, _) => { if (SaveCurrentLa()) { RefreshComparison(); ShowView(_comparisonPanel); } };
         _saveProject.Alignment = ToolStripItemAlignment.Right;
         _saveProject.BackColor = Color.FromArgb(45, 100, 65);
-        _saveProject.Click += (_, _) => { if (SaveCurrentLa()) { if (_comparison.Visible) RefreshComparison(); if (_scheme.Visible) RefreshScheme(); MessageBox.Show("Проєкт збережено."); } };
+        _saveProject.Click += (_, _) => { if (SaveCurrentLa()) { if (_comparisonPanel.Visible) RefreshComparison(); if (_scheme.Visible) RefreshScheme(); MessageBox.Show("Проєкт збережено."); } };
         _menu.Items.AddRange(new ToolStripItem[] { _projectMenu, _characteristicsMenu, _comparisonMenu, _schemeMenu, _saveProject });
     }
 
@@ -116,18 +118,114 @@ public class MainForm : Form
 
         _content.Controls.Add(_characteristics);
         _content.Controls.Add(_scheme);
-        _comparison.Dock = DockStyle.Fill;
-        _comparison.Visible = false;
-        _comparison.ReadOnly = true;
-        _comparison.AllowUserToAddRows = false;
-        _comparison.AllowUserToDeleteRows = false;
-        _comparison.RowHeadersVisible = false;
-        _comparison.BackgroundColor = Color.White;
-        _content.Controls.Add(_comparison);
+
+        // "Порівняння": заголовок, підказка та стилізована таблиця
+        BuildComparisonScreen();
+        _content.Controls.Add(_comparisonPanel);
 
         // Події екрана "Характеристики"
         _characteristics.SaveRequested += (_, _) => SaveCurrentLa();
         _characteristics.SheetSelected += (_, name) => SelectSheet(name);
+    }
+
+    // ---- Екран "Порівняння": заголовок, підказка та таблиця ----
+    private void BuildComparisonScreen()
+    {
+        _comparisonPanel.Dock = DockStyle.Fill;
+        _comparisonPanel.Visible = false;
+        _comparisonPanel.BackColor = Color.FromArgb(235, 238, 242);
+        _comparisonPanel.Padding = new Padding(16, 14, 16, 16);
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Margin = new Padding(0),
+            BackColor = Color.Transparent
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var title = new Label
+        {
+            Text = "Порівняння характеристик ЛА",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 15F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(30, 41, 59),
+            Margin = new Padding(0, 0, 0, 8)
+        };
+
+        var hint = new Label
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = false,
+            Font = new Font("Segoe UI", 10F),
+            ForeColor = Color.FromArgb(100, 116, 139),
+            Text = "«Середнє ЛА» — середнє за даними всіх ЛА. У «Своє середнє» можна вписати власне значення — воно замінить середнє у «Середнє кінцеве». Розрахункові параметри «Середнє кінцеве» обчислює за формулами програми, і саме за цим стовпцем будується схема середнього ЛА на вкладці «Схема».",
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 0, 0, 10)
+        };
+
+        ConfigureComparisonGrid();
+
+        // Рамка навколо таблиці
+        var gridHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0)
+        };
+        gridHost.Controls.Add(_comparison);
+
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(hint, 0, 1);
+        layout.Controls.Add(gridHost, 0, 2);
+        _comparisonPanel.Controls.Add(layout);
+    }
+
+    // Загальний вигляд таблиці порівняння (дані заповнює RefreshComparison)
+    private void ConfigureComparisonGrid()
+    {
+        _comparison.Dock = DockStyle.Fill;
+        _comparison.AllowUserToAddRows = false;
+        _comparison.AllowUserToDeleteRows = false;
+        _comparison.AllowUserToResizeRows = false;
+        _comparison.RowHeadersVisible = false;
+        _comparison.BackgroundColor = Color.White;
+        _comparison.BorderStyle = BorderStyle.None;
+        _comparison.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        _comparison.GridColor = Color.FromArgb(229, 231, 235);
+        _comparison.EnableHeadersVisualStyles = false;
+        _comparison.MultiSelect = false;
+        _comparison.SelectionMode = DataGridViewSelectionMode.CellSelect;
+        _comparison.RowTemplate.Height = 30;
+        _comparison.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
+        _comparison.ColumnHeadersHeight = 46;
+        _comparison.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        _comparison.DefaultCellStyle = new DataGridViewCellStyle
+        {
+            Font = new Font("Segoe UI", 10F),
+            Padding = new Padding(6, 0, 6, 0),
+            SelectionBackColor = Color.FromArgb(219, 234, 254),
+            SelectionForeColor = Color.FromArgb(15, 23, 42)
+        };
+        _comparison.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
+        {
+            BackColor = Color.FromArgb(35, 55, 75),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+            Alignment = DataGridViewContentAlignment.MiddleCenter,
+            WrapMode = DataGridViewTriState.True,
+            SelectionBackColor = Color.FromArgb(35, 55, 75),
+            SelectionForeColor = Color.White
+        };
+
+        // Після редагування "Своє середнє" перераховуємо "Середнє кінцеве" та зберігаємо значення
+        _comparison.CellEndEdit += (_, e) => OnOwnAverageEdited(e.RowIndex, e.ColumnIndex);
     }
 
     // Показати вибраний екран, сховати інший
@@ -135,7 +233,7 @@ public class MainForm : Form
     {
         _characteristics.Visible = view == _characteristics;
         _scheme.Visible = view == _scheme;
-        _comparison.Visible = view == _comparison;
+        _comparisonPanel.Visible = view == _comparisonPanel;
         view.BringToFront();
     }
 
@@ -300,39 +398,215 @@ public class MainForm : Form
         return true;
     }
 
-    // Передає схемі всі ЛА активного проєкту (назва файлу + його дані)
+    // Передає схемі всі ЛА активного проєкту (назва файлу + його дані),
+    // а в кінці — середній ЛА, побудований за стовпцем "Середнє кінцеве"
     private void RefreshScheme()
     {
         var items = _project.GetLaFiles()
-            .Select(f => (Path.GetFileNameWithoutExtension(f), FileSaver.Load(f)))
+            .Select(f => (Name: Path.GetFileNameWithoutExtension(f), Values: FileSaver.Load(f), IsAverage: false))
             .ToList();
+
+        if (items.Count > 0)
+        {
+            var average = ComparisonStatistics.BuildAverage(
+                items.Select(i => i.Values).ToList(), LoadManualAverage());
+            items.Add(("Середнє ЛА", average, true));
+        }
         _scheme.SetData(items);
     }
 
+    // Таблиця порівняння: рядки — параметри, стовпці — ЛА,
+    // далі "Середнє ЛА", "Своє середнє" (для правок) і "Середнє кінцеве"
     private void RefreshComparison()
     {
         var files = _project.GetLaFiles();
         var data = files.Select(FileSaver.Load).ToList();
+        var manual = LoadManualAverage();
+        // Той самий розрахунок, що будує схему середнього ЛА:
+        // "Середнє кінцеве" = "Своє середнє", інакше "Середнє ЛА",
+        // а розрахункові параметри — за формулами програми.
+        var finalValues = ComparisonStatistics.BuildAverage(data, manual);
+
+        _comparison.SuspendLayout();
         _comparison.Columns.Clear();
         _comparison.Rows.Clear();
-        _comparison.Columns.Add("parameter", "Найменування");
-        _comparison.Columns[0].Width = 300;
-        _comparison.Columns[0].Frozen = true;
+
+        var nameCol = NewComparisonColumn("parameter", "Найменування",
+            DataGridViewContentAlignment.MiddleLeft, 300);
+        _comparison.Columns.Add(nameCol);
+        nameCol.Frozen = true;
+
         for (int i = 0; i < files.Count; i++)
-            _comparison.Columns.Add("record" + i, Path.GetFileNameWithoutExtension(files[i]));
-        _comparison.Columns.Add("average", "Середнє / найчастіше");
-        foreach (var def in ParameterDefinitions.General.Concat(ParameterDefinitions.Geometry).Concat(ParameterDefinitions.Mass))
         {
-            var values = data.Select(d => d.GetValueOrDefault(def.Caption, "")).ToList();
-            var numbers = values.Select(v => ComparisonStatistics.TryNumber(v, out var n) ? (double?)n : null)
-                .Where(n => n.HasValue).Select(n => n!.Value).ToList();
-            var row = new List<object> { def.Caption };
-            row.AddRange(values.Cast<object>());
-            row.Add(def.Kind == FieldKind.Number
-                ? (numbers.Count > 0 ? numbers.Average().ToString("0.###") : "—")
-                : (ComparisonStatistics.MostCommon(values) ?? "—"));
-            _comparison.Rows.Add(row.ToArray());
+            string header = Path.GetFileNameWithoutExtension(files[i]);
+            int width = Math.Clamp(
+                TextRenderer.MeasureText(header, _comparison.Font).Width + 34, 110, 240);
+            _comparison.Columns.Add(NewComparisonColumn("record" + i, header,
+                DataGridViewContentAlignment.MiddleCenter, width));
         }
+
+        _comparison.Columns.Add(NewComparisonColumn("average", "Середнє ЛА",
+            DataGridViewContentAlignment.MiddleCenter, 132,
+            tooltip: "Середнє значення за всіма ЛА проєкту (для текстових параметрів — найчастіше значення).",
+            back: Color.FromArgb(247, 248, 250)));
+        _comparison.Columns.Add(NewComparisonColumn("own", "Своє середнє",
+            DataGridViewContentAlignment.MiddleCenter, 132, readOnly: false,
+            tooltip: "Власне значення середнього. Якщо заповнене — воно потрапляє у «Середнє кінцеве» замість «Середнє ЛА».",
+            back: Color.FromArgb(255, 250, 230)));
+        _comparison.Columns.Add(NewComparisonColumn("final", "Середнє кінцеве",
+            DataGridViewContentAlignment.MiddleCenter, 132,
+            tooltip: "Формула: значення зі «Своє середнє», а якщо воно порожнє — зі стовпця «Середнє ЛА». Розрахункові параметри обчислюються за формулами. За цим стовпцем будується схема середнього ЛА.",
+            back: Color.FromArgb(238, 244, 253)));
+
+        var sections = new (string Title, ParamDef[] Defs)[]
+        {
+            ("Характеристики ЛА", ParameterDefinitions.General),
+            ("Геометричні характеристики ЛА", ParameterDefinitions.Geometry),
+            ("Масові характеристики ЛА", ParameterDefinitions.Mass)
+        };
+
+        int dataRow = 0;
+        foreach (var (title, defs) in sections)
+        {
+            AddComparisonSection(title);
+
+            foreach (var def in defs)
+            {
+                var values = data.Select(d => d.GetValueOrDefault(def.Caption, "")).ToList();
+                string average = def.Kind == FieldKind.Number
+                    ? (ComparisonStatistics.NumericAverage(values) ?? "—")
+                    : (ComparisonStatistics.MostCommon(values) ?? "—");
+                string own = manual.TryGetValue(def.Caption, out var ownValue) ? ownValue ?? "" : "";
+                string final = finalValues.GetValueOrDefault(def.Caption, "—");
+
+                var cells = new List<object?> { def.Caption };
+                cells.AddRange(values.Cast<object?>());
+                cells.Add(average);
+                cells.Add(own);
+                cells.Add(final);
+                int rowIndex = _comparison.Rows.Add(cells.ToArray());
+
+                // "Зебра" тільки для стовпців ЛА (кольорові підсумкові стовпці не зачіпаємо)
+                if (dataRow++ % 2 == 1)
+                {
+                    var row = _comparison.Rows[rowIndex];
+                    for (int c = 0; c <= files.Count; c++)
+                        row.Cells[c].Style.BackColor = Color.FromArgb(247, 249, 250);
+                }
+            }
+        }
+
+        _comparison.ResumeLayout();
+    }
+
+    // Сірий рядок-заголовок розділу в таблиці порівняння
+    private void AddComparisonSection(string title)
+    {
+        int index = _comparison.Rows.Add();
+        var row = _comparison.Rows[index];
+        row.Height = 34;
+        row.ReadOnly = true;
+        row.Cells["parameter"].Value = title;
+
+        var style = new DataGridViewCellStyle
+        {
+            BackColor = Color.FromArgb(226, 232, 240),
+            ForeColor = Color.FromArgb(30, 41, 59),
+            Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+            SelectionBackColor = Color.FromArgb(226, 232, 240),
+            SelectionForeColor = Color.FromArgb(30, 41, 59)
+        };
+        foreach (DataGridViewCell cell in row.Cells)
+            cell.Style = style;
+    }
+
+    // Створення стовпця таблиці порівняння зі спільним виглядом
+    private static DataGridViewTextBoxColumn NewComparisonColumn(string name, string header,
+        DataGridViewContentAlignment align, int width, bool readOnly = true,
+        string? tooltip = null, Color? back = null)
+    {
+        var column = new DataGridViewTextBoxColumn
+        {
+            Name = name,
+            HeaderText = header,
+            Width = width,
+            ReadOnly = readOnly,
+            SortMode = DataGridViewColumnSortMode.NotSortable,
+            ToolTipText = tooltip,
+            DefaultCellStyle = new DataGridViewCellStyle
+            {
+                Alignment = align,
+                NullValue = "",
+                BackColor = back ?? Color.White,
+                ForeColor = Color.FromArgb(31, 41, 55)
+            }
+        };
+        column.HeaderCell.Style.WrapMode = DataGridViewTriState.True;
+        return column;
+    }
+
+    // Редагування "Своє середнє": зберігаємо власне значення та
+    // перераховуємо весь стовпець "Середнє кінцеве" за формулами
+    private void OnOwnAverageEdited(int rowIndex, int columnIndex)
+    {
+        if (_comparison.Columns[columnIndex].Name != "own") return;
+
+        var row = _comparison.Rows[rowIndex];
+        var ownCell = row.Cells["own"];
+        string own = (ownCell.Value as string ?? "").Trim();
+        if (own.Length > 0) ownCell.Value = own;   // прибираємо зайві пробіли
+
+        string caption = row.Cells["parameter"].Value as string ?? "";
+        if (caption.Length == 0) return;
+
+        var manual = LoadManualAverage();
+        if (own.Length > 0) manual[caption] = own;
+        else manual.Remove(caption);
+        SaveManualAverage(manual);
+
+        // Перераховуємо "Середнє кінцеве" для всіх рядків тим самим розрахунком,
+        // що будує схему середнього ЛА (з формулами для розрахункових параметрів)
+        var data = _project.GetLaFiles().Select(FileSaver.Load).ToList();
+        var finalValues = ComparisonStatistics.BuildAverage(data, manual);
+        foreach (DataGridViewRow r in _comparison.Rows)
+        {
+            if (r.ReadOnly) continue;   // рядки-заголовки розділів не чіпаємо
+            string cap = r.Cells["parameter"].Value as string ?? "";
+            string avg = r.Cells["average"].Value as string ?? "—";
+            r.Cells["final"].Value = finalValues.GetValueOrDefault(cap, avg);
+        }
+    }
+
+    // ---- Збереження власних середніх ("Своє середнє") ----
+
+    // Файл із власними середніми в папці проєкту. Розширення не .txt,
+    // щоб файл не вважався ще одним ЛА і не потрапляв у списки та експорт.
+    private string ManualAveragePath => Path.Combine(_project.ProjectPath!, "Середнє_ЛА.avg");
+
+    private Dictionary<string, string> LoadManualAverage()
+    {
+        string path = ManualAveragePath;
+        return File.Exists(path) ? FileSaver.Load(path) : new Dictionary<string, string>();
+    }
+
+    private void SaveManualAverage(Dictionary<string, string> manual)
+    {
+        string path = ManualAveragePath;
+        var entries = manual
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
+            .Select(kv => (kv.Key, kv.Value.Trim()))
+            .ToList();
+
+        if (entries.Count == 0)
+        {
+            if (File.Exists(path)) File.Delete(path);
+            return;
+        }
+
+        FileSaver.Save(path, new Dictionary<string, List<(string, string)>>
+        {
+            ["Своє середнє"] = entries
+        });
     }
 
     // Клік по аркушу внизу: name = null означає "+" (новий ЛА).
