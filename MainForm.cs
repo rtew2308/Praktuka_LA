@@ -34,6 +34,12 @@ public class MainForm : Form
     private readonly ToolStripMenuItem _comparisonMenu = Item("Порівняння");
     private readonly ToolStripMenuItem _saveProject = Item("Зберегти проєкт");
 
+    // Пряма синхронізація з другою програмою (LA_Viewer):
+    // стежимо за файлом Середнє_ЛА.avg у папці проєкту
+    private FileSystemWatcher? _avgWatcher;
+    private readonly System.Windows.Forms.Timer _avgReload = new() { Interval = 300 };
+    private DateTime _lastOwnAvgWrite = DateTime.MinValue;
+
     public MainForm()
     {
         Text = "Статистика характеристик ЛА";
@@ -51,6 +57,7 @@ public class MainForm : Form
         MainMenuStrip = _menu;
 
         UpdateMenuState();
+        _avgReload.Tick += (_, _) => OnAvgFileChanged();
         FormClosing += (_, e) => { if (!SaveCurrentLa()) e.Cancel = true; };
     }
 
@@ -100,7 +107,7 @@ public class MainForm : Form
         _comparisonMenu.Click += (_, _) => { if (SaveCurrentLa()) { RefreshComparison(); ShowView(_comparisonPanel); } };
         _saveProject.Alignment = ToolStripItemAlignment.Right;
         _saveProject.BackColor = Color.FromArgb(45, 100, 65);
-        _saveProject.Click += (_, _) => { if (SaveCurrentLa()) { if (_comparisonPanel.Visible) RefreshComparison(); if (_scheme.Visible) RefreshScheme(); MessageBox.Show("Проєкт збережено."); } };
+        _saveProject.Click += (_, _) => OnSaveProjectClick();
         _menu.Items.AddRange(new ToolStripItem[] { _projectMenu, _characteristicsMenu, _comparisonMenu, _schemeMenu, _saveProject });
     }
 
@@ -202,6 +209,7 @@ public class MainForm : Form
         _comparison.EnableHeadersVisualStyles = false;
         _comparison.MultiSelect = false;
         _comparison.SelectionMode = DataGridViewSelectionMode.CellSelect;
+        _comparison.EditMode = DataGridViewEditMode.EditOnEnter;   // введення «Своє середнє» з одного кліку
         _comparison.RowTemplate.Height = 30;
         _comparison.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
         _comparison.ColumnHeadersHeight = 46;
@@ -291,6 +299,7 @@ public class MainForm : Form
             _currentLaPath = path;
             _characteristics.Clear();
             RefreshState();
+            WatchAverageFile(_project.ProjectPath!);
             ShowView(_characteristics);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -362,6 +371,7 @@ public class MainForm : Form
             _characteristics.Clear();
         }
         RefreshState();
+        WatchAverageFile(_project.ProjectPath!);
         ShowView(_characteristics);
     }
 
@@ -396,6 +406,50 @@ public class MainForm : Form
         _currentLaPath = path;
         RefreshState();
         return true;
+    }
+
+    // Кнопка "Зберегти проєкт": зберігає поточний ЛА, оновлює екрани та
+    // автоматично створює/оновлює Excel-таблицю в папці проєкту
+    private void OnSaveProjectClick()
+    {
+        if (!SaveCurrentLa()) return;
+
+        if (_comparisonPanel.Visible) RefreshComparison();
+        if (_scheme.Visible) RefreshScheme();
+
+        // Автоматичне оновлення таблиці Excel у папці проєкту
+        string? excelError = null;
+        bool excelSaved = false;
+        if (_project.HasProject)
+        {
+            var files = _project.GetLaFiles();
+            if (files.Count > 0)
+            {
+                try
+                {
+                    ExcelExporter.Export(_project.ProjectPath!, files);
+                    excelSaved = true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    excelError = ex.Message;
+                }
+            }
+        }
+
+        if (excelError == null)
+        {
+            MessageBox.Show(excelSaved
+                    ? "Проєкт збережено. Таблиця Excel оновлена в папці проєкту."
+                    : "Проєкт збережено.",
+                "Збереження", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        else
+        {
+            MessageBox.Show("Проєкт збережено, але не вдалося оновити таблицю Excel.\n" +
+                            "Можливо, файл відкритий в Excel — закрийте його та повторіть збереження.\n\n" + excelError,
+                "Збереження", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     // Передає схемі всі ЛА активного проєкту (назва файлу + його дані),
@@ -562,6 +616,7 @@ public class MainForm : Form
         var manual = LoadManualAverage();
         if (own.Length > 0) manual[caption] = own;
         else manual.Remove(caption);
+        _lastOwnAvgWrite = DateTime.Now;   // власний запис — щоб не реагувати на нього
         SaveManualAverage(manual);
 
         // Перераховуємо "Середнє кінцеве" для всіх рядків тим самим розрахунком,
@@ -582,6 +637,46 @@ public class MainForm : Form
     // Файл із власними середніми в папці проєкту. Розширення не .txt,
     // щоб файл не вважався ще одним ЛА і не потрапляв у списки та експорт.
     private string ManualAveragePath => Path.Combine(_project.ProjectPath!, "Середнє_ЛА.avg");
+
+    // ---------- Пряма синхронізація з другою програмою (LA_Viewer) ----------
+
+    // Стежимо за Середнє_ЛА.avg у папці відкритого проєкту:
+    // коли друга програма змінює «Своє середнє» — миттєво оновлюємо екрани
+    private void WatchAverageFile(string projectPath)
+    {
+        _avgWatcher?.Dispose();
+        _avgWatcher = null;
+        try
+        {
+            _avgWatcher = new FileSystemWatcher(projectPath, "Середнє_ЛА.avg")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
+                EnableRaisingEvents = true
+            };
+            _avgWatcher.Changed += (_, _) => ScheduleAvgReload();
+            _avgWatcher.Created += (_, _) => ScheduleAvgReload();
+            _avgWatcher.Deleted += (_, _) => ScheduleAvgReload();
+            _avgWatcher.Renamed += (_, _) => ScheduleAvgReload();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // папка недоступна — синхронізація просто не працюватиме
+        }
+    }
+
+    private void ScheduleAvgReload()
+    {
+        if ((DateTime.Now - _lastOwnAvgWrite).TotalMilliseconds < 700) return;   // власний запис
+        _avgReload.Stop();
+        _avgReload.Start();
+    }
+
+    private void OnAvgFileChanged()
+    {
+        _avgReload.Stop();
+        if (_comparisonPanel.Visible) RefreshComparison();
+        if (_scheme.Visible) RefreshScheme();
+    }
 
     private Dictionary<string, string> LoadManualAverage()
     {
@@ -645,6 +740,7 @@ public class MainForm : Form
     {
         _currentLaPath = path;
         _characteristics.LoadValues(FileSaver.Load(path));
+        WatchAverageFile(Path.GetDirectoryName(path)!);   // синхронізація .avg
     }
 
     // Кольори темного меню (випадаючі списки та підсвітка при наведенні)
